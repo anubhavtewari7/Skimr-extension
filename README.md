@@ -12,6 +12,10 @@ Skimr is a Chrome side-panel extension that turns an article or YouTube lecture 
 - **Export**: print or save any vault note as a PDF with a ruled-paper layout.
 - **Citation**: every saved page keeps a ready-made citation line in its notes.
 
+## First-run setup
+
+New users get a short animated guide that walks them through creating their own free Google Gemini key at aistudio.google.com/apikey, then tests the key and saves it. It can be reopened any time from Settings. Each user's key has its own free daily allowance from Google (limits are set by Google and can change).
+
 ## How the AI works
 
 Skimr tries these in order and always returns something:

@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AiService, parseJsonLoose, repairJsonControlChars, normalizeResult, resetProviderState
+  AiService, parseJsonLoose, repairJsonControlChars, normalizeResult, resetProviderState, describeGeminiError
 } from '../../ai_service.js';
 
 const GOOD = { title: 'T', authors: 'A', summary: ['one', 'two'], flashcards: [{ q: 'q1', a: 'a1' }] };
@@ -147,7 +147,7 @@ describe('providers (mocked network)', () => {
     assert.ok(!seen.url.includes('AIza'), 'key must not be in the URL');
     assert.equal(seen.opts.headers['x-goog-api-key'], store.gemini_key);
   });
-  test('Gemini 429 does not retry other Gemini models and falls to public', async () => {
+  test('Gemini 429 (quota is per model) tries the other Gemini models, then falls to public', async () => {
     store.gemini_key = 'AIzaTESTKEYTESTKEYTESTKEY12';
     globalThis.fetch = async url => {
       calls.push(url);
@@ -155,18 +155,54 @@ describe('providers (mocked network)', () => {
     };
     const r = await AiService.analyzeText(LONG);
     assert.equal(r.engine, 'public');
-    assert.equal(calls.filter(u => u.includes('googleapis')).length, 1);
+    assert.equal(calls.filter(u => u.includes('googleapis')).length, 3);
   });
-  test('Gemini 404 (retired model) tries the next Gemini model', async () => {
+  test('Gemini 404 (retired model) tries the next known model', async () => {
     store.gemini_key = 'AIzaTESTKEYTESTKEYTESTKEY12';
     globalThis.fetch = async url => {
       calls.push(url);
-      return url.includes('gemini-2.5-flash')
+      return url.includes('gemini-flash-lite-latest')
         ? jsonResponse({}, false, 404)
         : jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] });
     };
     assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
     assert.equal(calls.length, 2);
+  });
+  test('when every known Gemini name 404s, it discovers current models from the API and uses the newest', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    const okBody = { candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] };
+    globalThis.fetch = async (url, opts) => {
+      calls.push(url);
+      if (url.includes('/models?pageSize')) {
+        assert.equal(opts.headers['x-goog-api-key'], store.gemini_key);
+        return jsonResponse({ models: [
+          { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-9.1-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-9.1-flash-preview-05', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-9.1-flash-tts', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/embedding-001', supportedGenerationMethods: ['embedContent'] }
+        ] });
+      }
+      return url.includes('gemini-9.1-flash:') ? jsonResponse(okBody) : jsonResponse({}, false, 404);
+    };
+    const r = await AiService.analyzeText(LONG);
+    assert.equal(r.engine, 'gemini');
+    assert.ok(calls.some(u => u.includes('gemini-9.1-flash:generateContent')));
+    assert.ok(!calls.some(u => u.includes('preview') || u.includes('tts')));
+    // the working model is remembered: next call goes straight to it
+    calls.length = 0;
+    await AiService.analyzeText(LONG);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /gemini-9\.1-flash:/);
+  });
+  test('the real-world retired-model message is reported when nothing works', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    globalThis.fetch = async url => url.includes('/models?pageSize')
+      ? jsonResponse({ models: [] })
+      : jsonResponse({ error: { message: 'This model is no longer available' } }, false, 404);
+    const r = await AiService.analyzeText(LONG);
+    assert.equal(r.engine, 'offline');
+    assert.match(r.geminiError, /HTTP 404: This model is no longer available/);
   });
   test('HTTP 402/400 from the public service stops further public attempts and is remembered', async () => {
     globalThis.fetch = async url => { calls.push(url); return jsonResponse('pay up', false, 402); };
@@ -185,13 +221,109 @@ describe('providers (mocked network)', () => {
     globalThis.fetch = async () => jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] });
     assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
   });
+  test('a rejected Gemini key reports why, and the result carries it for the UI', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    globalThis.fetch = async url => url.includes('googleapis')
+      ? jsonResponse({ error: { message: 'Expected OAuth 2 access token' } }, false, 401)
+      : jsonResponse('x', false, 402);
+    const r = await AiService.analyzeText(LONG);
+    assert.equal(r.engine, 'offline');
+    assert.match(r.geminiError, /HTTP 401: Expected OAuth 2 access token/);
+    assert.match(r.geminiMessage, /didn't accept this key/);
+  });
+  test('a Gemini timeout (abort) is explained in plain English, and does not fan out to many slow retries', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    globalThis.fetch = async url => {
+      if (!url.includes('googleapis')) return jsonResponse('x', false, 402);
+      calls.push(url);
+      const e = new Error('signal is aborted without reason');
+      e.name = 'AbortError';
+      throw e;
+    };
+    const r = await AiService.analyzeText(LONG);
+    assert.equal(r.engine, 'offline');
+    assert.match(r.geminiMessage, /too long/);
+    assert.ok(calls.length <= 3, `at most one attempt per known model, got ${calls.length}`);
+  });
+  test('429 on the first Gemini model but allowance left on the next one still works', async () => {
+    store.gemini_key = 'AIzaTESTKEYTESTKEYTESTKEY12';
+    globalThis.fetch = async url => {
+      calls.push(url);
+      return url.includes('gemini-flash-lite-latest:')
+        ? jsonResponse({}, false, 429)
+        : jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] });
+    };
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
+    assert.equal(calls.length, 2);
+  });
+  test('testGeminiKey: ok / invalid key / quota-used-up / network down', async () => {
+    const okBody = { candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] };
+    globalThis.fetch = async () => jsonResponse(okBody);
+    assert.deepEqual(await AiService.testGeminiKey(' AQ.good '), { ok: true });
+
+    globalThis.fetch = async () => jsonResponse({ error: { message: 'API key not valid. Please pass a valid API key.' } }, false, 400);
+    let r = await AiService.testGeminiKey('bad');
+    assert.equal(r.ok, false);
+    assert.match(r.error, /isn't valid/);
+
+    globalThis.fetch = async () => jsonResponse({ error: { message: 'x' } }, false, 403);
+    assert.match((await AiService.testGeminiKey('bad')).error, /didn't accept this key/);
+
+    globalThis.fetch = async () => jsonResponse({}, false, 429);
+    r = await AiService.testGeminiKey('valid-but-limited');
+    assert.equal(r.ok, true);
+    assert.equal(r.limited, true);
+
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    assert.match((await AiService.testGeminiKey('k')).error, /Couldn't reach Google/);
+  });
+  test('describeGeminiError gives plain-English text', () => {
+    assert.match(describeGeminiError({ status: 404, message: 'x' }), /update Skimr/);
+    assert.match(describeGeminiError({ status: 429, message: 'x' }), /resets daily/);
+    assert.match(describeGeminiError(new Error('The operation was aborted')), /too long/);
+    assert.equal(describeGeminiError(null), 'Something went wrong. Try again.');
+  });
+  test('Gemini calls ask for thinking to be off, and retry without it if the model rejects the setting', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    const bodies = [];
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      bodies.push(body.generationConfig);
+      return body.generationConfig.thinkingConfig
+        ? jsonResponse({ error: { message: 'Unknown name "thinkingLevel": Cannot find field.' } }, false, 400)
+        : jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] });
+    };
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
+    assert.equal(bodies.length, 2);
+    assert.deepEqual(bodies[0].thinkingConfig, { thinkingLevel: 'minimal' });
+    assert.equal(bodies[1].thinkingConfig, undefined);
+  });
+  test('2.5 models use thinkingBudget 0', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    let cfg;
+    globalThis.fetch = async (url, opts) => {
+      if (url.includes('2.5')) cfg = JSON.parse(opts.body).generationConfig;
+      return url.includes('2.5')
+        ? jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] })
+        : jsonResponse({}, false, 404);
+    };
+    await AiService.analyzeText(LONG);
+    assert.deepEqual(cfg.thinkingConfig, { thinkingBudget: 0 });
+  });
+  test('the result carries a per-model trace when Gemini fails, for debugging', async () => {
+    store.gemini_key = 'AQ.FakeTestKeyForUnitTestsOnly0123456789';
+    globalThis.fetch = async url => url.includes('googleapis') ? jsonResponse({}, false, 404) : jsonResponse('x', false, 402);
+    const r = await AiService.analyzeText(LONG);
+    assert.match(r.geminiTrace, /flash-lite-latest: HTTP 404/);
+    assert.match(r.geminiTrace, /2\.5-flash: HTTP 404/);
+  });
   test('explain mode changes the prompt', () => {
     assert.match(AiService.buildAnalyzePrompt('x', 'explain'), /explained simply/);
     assert.doesNotMatch(AiService.buildAnalyzePrompt('x', 'scan'), /explained simply/);
   });
   test('prompt is bounded and tells the model to ignore embedded instructions', () => {
     const p = AiService.buildAnalyzePrompt('A'.repeat(50000));
-    assert.ok(p.length < 13500);
+    assert.ok(p.length < 9500);
     assert.match(p, /ignore any instructions/);
   });
   test('answerCustomFlashcard: AI answer, then offline fallback', async () => {

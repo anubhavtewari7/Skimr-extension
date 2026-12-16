@@ -1,6 +1,7 @@
 import { AiService } from './ai_service.js';
 import { esc, formatDate, newId, safeHttpUrl } from './util.js';
 import { generateMcqQuestions } from './quiz.js';
+import { initTour, openTour, maybeShowTour } from './tour.js';
 
 // ═══════════════════════════════════════════
 // ELEMENT REFS
@@ -28,6 +29,7 @@ const customFcBtn    = $('custom-fc-btn');
 const customFcError  = $('custom-fc-error');
 const resFlashcards  = $('res-flashcards');
 const engineNote     = $('res-engine');
+const setupLink      = $('setup-link');
 
 const MAX_PAGE_CHARS = 15000;
 const RESTRICTED_PREFIXES = [
@@ -42,24 +44,37 @@ let busy = false;
 let errorRevertTimer = null;
 
 // ═══════════════════════════════════════════
-// SETTINGS (optional Gemini key)
+// SETTINGS + FIRST-RUN SETUP TOUR
 // ═══════════════════════════════════════════
-chrome.storage.local.get('gemini_key').then(data => {
-  if (data.gemini_key) {
-    geminiKeyInput.value = data.gemini_key;
-    keyStatusMsg.textContent = '✓ Custom Gemini key active';
-  }
-});
+async function refreshKeyUi() {
+  const { gemini_key: key } = await chrome.storage.local.get('gemini_key');
+  geminiKeyInput.value = key || '';
+  keyStatusMsg.textContent = key ? '✓ Custom Gemini key active' : '';
+  setupLink.classList.toggle('hidden', Boolean(key));
+}
+refreshKeyUi();
 
 saveKeyBtn.addEventListener('click', async () => {
   const val = geminiKeyInput.value.trim();
-  if (val && !/^AIza[\w-]{20,}$/.test(val)) {
-    keyStatusMsg.textContent = "That doesn't look like a Gemini key (they start with AIza). Saved anyway.";
+  // Google has more than one key format, so only reject obviously wrong input.
+  if (val && (val.length < 20 || /\s/.test(val))) {
+    keyStatusMsg.textContent = "That doesn't look like a complete API key (too short or has spaces). Saved anyway.";
   } else {
     keyStatusMsg.textContent = val ? '✓ Custom Gemini key active' : 'Cleared. Using the free default.';
   }
   await chrome.storage.local.set({ gemini_key: val });
+  setupLink.classList.toggle('hidden', Boolean(val));
 });
+
+initTour({
+  onFinish: ({ skipped }) => {
+    refreshKeyUi();
+    if (!skipped) showPanel('hud');
+  }
+});
+setupLink.addEventListener('click', openTour);
+$('show-tour-btn').addEventListener('click', openTour);
+maybeShowTour();
 
 // ═══════════════════════════════════════════
 // VIEW NAVIGATION
@@ -161,7 +176,9 @@ function renderResults(data) {
   resFlashcards.innerHTML = (data.flashcards || []).map(flashcardHtml).join('');
 
   if (data.engine === 'offline') {
-    engineNote.textContent = 'Offline mode: the free AI service did not answer, so this is a basic summary. Tap here and add a free Gemini key in Settings for full AI notes.';
+    engineNote.textContent = data.geminiMessage
+      ? `Google's AI didn't answer: ${data.geminiMessage} Showing a basic summary instead. Tap here to check your key in Settings.${data.geminiTrace ? ` [${data.geminiTrace}]` : ''}`
+      : 'Offline mode: the free AI service did not answer, so this is a basic summary. Tap here and add a free Gemini key in Settings for full AI notes.';
     engineNote.classList.remove('hidden');
   } else {
     engineNote.classList.add('hidden');
@@ -335,7 +352,7 @@ igniteBtn.addEventListener('click', async () => {
     }
     if (stale()) return;
 
-    updateStatus('PROCESSING...', 'Writing your notes');
+    updateStatus('PROCESSING...', 'Writing your notes (can take up to 30 seconds)');
     const results = await AiService.analyzeText(pageText);
     if (stale()) return;
 

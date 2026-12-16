@@ -5,10 +5,17 @@
 // Layer 3: offline extractive summariser (always works)
 // ============================================================
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+// Google retires Gemini models regularly, so we try a "latest" alias first and, if every name 404s,
+// ask the API which flash models currently exist.
+// Lite models answer summarising tasks much faster than the "thinking" flash models, so they go first.
+const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash'];
+const GEMINI_TIMEOUT_MS = 25000;      // per request
+const GEMINI_TOTAL_BUDGET_MS = 60000; // across all models, so a scan never hangs for minutes
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+let geminiModelHint = ''; // last model that worked
 const PUBLIC_MODELS = ['openai', 'mistral', 'llama'];
 const REQUEST_TIMEOUT_MS = 20000;
-const MAX_ANALYZE_CHARS = 12000;
+const MAX_ANALYZE_CHARS = 8000;
 const MAX_QA_CHARS = 8000;
 
 // Pollinations' anonymous tier now answers 400/402 (auth/payment required). When that happens we stop
@@ -17,8 +24,23 @@ let publicBlockedUntil = 0;
 const BLOCK_AUTH_MS = 30 * 60 * 1000;
 const BLOCK_RATE_MS = 60 * 1000;
 
+/** Turn a raw Gemini failure into one plain-English sentence for non-technical users. */
+export function describeGeminiError(err) {
+  const status = err && err.status;
+  const msg = String((err && err.message) || '');
+  if (status === 400 && /api key/i.test(msg)) return "Google says this key isn't valid. Copy it again from AI Studio and paste the whole thing.";
+  if (status === 400) return `Google rejected the request (${msg.replace(/^Gemini API /, '')}).`;
+  if (status === 401 || status === 403) return "Google didn't accept this key. Make sure you copied all of it, or create a new one.";
+  if (status === 404) return "Google doesn't offer the AI model Skimr asked for right now. Please update Skimr.";
+  if (status === 429) return "This key's free limit is used up for now. It resets daily.";
+  if (!status && /abort|timeout/i.test(msg)) return 'Google took too long to answer. Try again, or scan a shorter page.';
+  if (!status && /fetch|network/i.test(msg)) return "Couldn't reach Google. Check your internet connection and try again.";
+  return msg || 'Something went wrong. Try again.';
+}
+
 export function resetProviderState() {
   publicBlockedUntil = 0;
+  geminiModelHint = '';
 }
 
 const STOP_WORDS = new Set([
@@ -137,35 +159,122 @@ async function getStoredKey() {
 }
 
 export const AiService = {
+  lastGeminiError: '',   // raw reason the user's Gemini key failed on the most recent call
+  lastGeminiMessage: '', // the same, in plain English for the UI
+  lastGeminiTrace: [],   // per-model timing, e.g. ["flash-lite-latest: HTTP 404"]
   parseJsonLoose,
   normalizeResult,
 
-  async tryGeminiApi(apiKey, prompt) {
-    let lastError = new Error('Gemini request failed');
-    for (const model of GEMINI_MODELS) {
-      const response = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' }
-          })
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text;
-        lastError = new Error('Gemini returned an empty response');
-        continue;
+  async listGeminiFlashModels(apiKey) {
+    const response = await fetchWithTimeout(`${GEMINI_BASE}/models?pageSize=200`, {
+      headers: { 'x-goog-api-key': apiKey }
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    const version = name => Number((name.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    return (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => String(m.name || '').replace(/^models\//, ''))
+      // stable text models only: skip previews, experiments, image/audio/tts variants
+      .filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n))
+      .sort((x, y) => version(y) - version(x) || x.length - y.length);
+  },
+
+  async tryGeminiModel(apiKey, model, prompt, timeoutMs = GEMINI_TIMEOUT_MS, withThinkingOff = true) {
+    // "Thinking" makes newer flash models take 20+ seconds before answering; summaries don't need it.
+    const generationConfig = { responseMimeType: 'application/json' };
+    if (withThinkingOff) {
+      generationConfig.thinkingConfig = /2\.5/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' };
+    }
+    const response = await fetchWithTimeout(`${GEMINI_BASE}/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig
+      })
+    }, timeoutMs);
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const body = await response.json();
+        detail = body && body.error && body.error.message ? `: ${String(body.error.message).slice(0, 140)}` : '';
+      } catch { /* no JSON body */ }
+      // This model doesn't understand the thinking setting: ask again without it.
+      if (response.status === 400 && withThinkingOff && /think/i.test(detail)) {
+        return this.tryGeminiModel(apiKey, model, prompt, timeoutMs, false);
       }
-      lastError = new Error(`Gemini API HTTP ${response.status}`);
-      // A bad key / quota problem will not be fixed by another model.
-      if ([400, 401, 403, 429].includes(response.status)) break;
+      const err = new Error(`Gemini API HTTP ${response.status}${detail}`);
+      err.status = response.status;
+      throw err;
+    }
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('Gemini returned an empty response');
+    return text;
+  },
+
+  async tryGeminiApi(apiKey, prompt) {
+    const tried = new Set();
+    const deadline = Date.now() + GEMINI_TOTAL_BUDGET_MS;
+    let lastError = new Error('Gemini request failed');
+    this.lastGeminiTrace = [];
+    const attempt = async model => {
+      tried.add(model);
+      const left = deadline - Date.now();
+      if (left < 3000) throw lastError; // out of time: report the last real failure
+      const started = Date.now();
+      const label = model.replace(/^gemini-/, '');
+      try {
+        const text = await this.tryGeminiModel(apiKey, model, prompt, Math.min(GEMINI_TIMEOUT_MS, left));
+        this.lastGeminiTrace.push(`${label}: ok in ${Math.round((Date.now() - started) / 1000)}s`);
+        geminiModelHint = model;
+        return text;
+      } catch (err) {
+        const what = err.status ? `HTTP ${err.status}` : `no answer after ${Math.round((Date.now() - started) / 1000)}s`;
+        this.lastGeminiTrace.push(`${label}: ${what}`);
+        throw err;
+      }
+    };
+    // A bad key will not be fixed by another model, so those stop immediately.
+    // 429 (quota) is tracked per model, so another model may still have allowance.
+    const fatal = err => [400, 401, 403].includes(err.status);
+
+    for (const model of [geminiModelHint, ...GEMINI_MODELS].filter(Boolean)) {
+      if (tried.has(model)) continue;
+      try {
+        return await attempt(model);
+      } catch (err) {
+        lastError = err;
+        if (fatal(err)) throw err;
+      }
+    }
+
+    // Every known name failed (typically 404 = retired): discover what exists now.
+    if (lastError.status === 404) {
+      let discovered = [];
+      try { discovered = await this.listGeminiFlashModels(apiKey); } catch { /* keep the 404 */ }
+      for (const model of discovered.filter(m => !tried.has(m)).slice(0, 3)) {
+        try {
+          return await attempt(model);
+        } catch (err) {
+          lastError = err;
+          if (fatal(err)) throw err;
+        }
+      }
     }
     throw lastError;
+  },
+
+  /** Verify a key with one tiny request. 429 means the key is valid but its free allowance is used up. */
+  async testGeminiKey(key) {
+    try {
+      await this.tryGeminiApi(String(key || '').trim(), 'Reply with exactly this JSON and nothing else: {"ok": true}');
+      return { ok: true };
+    } catch (err) {
+      if (err.status === 429) return { ok: true, limited: true };
+      return { ok: false, error: describeGeminiError(err), status: err.status };
+    }
   },
 
   async fetchPollinations(prompt, model = 'openai') {
@@ -195,12 +304,16 @@ export const AiService = {
    */
   async runProviders(prompt, accept) {
     const key = await getStoredKey();
+    this.lastGeminiError = '';
+    this.lastGeminiMessage = '';
     if (key) {
       try {
         const parsed = parseJsonLoose(await this.tryGeminiApi(key, prompt));
         const value = parsed && accept(parsed);
         if (value) return { value, engine: 'gemini' };
       } catch (err) {
+        this.lastGeminiError = err.message;
+        this.lastGeminiMessage = describeGeminiError(err);
         console.debug('Gemini key failed, falling back to public models:', err.message);
       }
     }
@@ -299,7 +412,7 @@ DOCUMENT>>>`;
     const prompt = this.buildAnalyzePrompt(pageText, mode);
     const hit = await this.runProviders(prompt, normalizeResult);
     if (hit) return { ...hit.value, engine: hit.engine };
-    return this.extractOfflineSummaryAndFlashcards(pageText);
+    return { ...this.extractOfflineSummaryAndFlashcards(pageText), geminiError: this.lastGeminiError, geminiMessage: this.lastGeminiMessage, geminiTrace: this.lastGeminiTrace.join(' · ') };
   },
 
   offlineAnswer(question, pageText) {

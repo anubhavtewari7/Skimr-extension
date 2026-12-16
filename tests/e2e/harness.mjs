@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = process.env.EXT_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export const GOOD_RESULT = {
   title: 'Photosynthesis Explained',
@@ -87,6 +87,9 @@ export async function createEnv() {
     if (out === 'abort') return route.abort('failed').catch(() => {});
     return route.fulfill({ status: out.status, contentType: 'application/json', body: out.body }).catch(() => {});
   });
+
+  // Existing tests start past the first-run tour; tour tests clear this flag.
+  await sw.evaluate(() => chrome.storage.local.set({ onboardingDone: true }));
 
   // Never let a print dialog block a headless run; record the call instead.
   await ctx.addInitScript(() => { window.print = () => { window.__printed = true; }; });
