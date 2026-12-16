@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Skimr",
-  "version": "1.5.0",
-  "description": "Premium Academic Assistant with Sage UI.",
+  "version": "1.6.0",
+  "description": "Summarize any page or YouTube lecture into cliff notes, flashcards and a quiz. No API key needed.",
+  "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
     "storage",
-    "tabs",
     "activeTab",
     "scripting",
     "contextMenus"
@@ -21,7 +21,7 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "Ignite Skimr"
+    "default_title": "Open Skimr"
   },
   "icons": {
     "16": "icons/icon16.png",

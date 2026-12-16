@@ -1,44 +1,66 @@
-# Skimr: The Sage Academic Assistant 🌿⚡
+# Skimr
 
-**Skimr** is a premium, keyless Chrome extension designed to transform how students and researchers interact with digital content. It converts dense academic articles, PDFs, and YouTube lectures into interactive study modules instantly—**100% free and without any API limits.**
+Skimr is a Chrome side-panel extension that turns an article or YouTube lecture into cliff notes, flashcards and a quiz. It works without an API key.
 
-![Skimr Banner](https://img.shields.io/badge/Architecture-Keyless-mintgreen)
-![License](https://img.shields.io/badge/License-MIT-blue)
-![Platform](https://img.shields.io/badge/Platform-Chrome-orange)
+## Features
 
-## 🚀 The Vision
-Most AI tools require expensive monthly subscriptions or complex API key setups. **Skimr** breaks that barrier. By utilizing public AI endpoints and localized DOM extraction, Skimr provides a "Tony Stark" style academic HUD that is accessible to every student, everywhere, for free.
+- **Summarize this page**: reads the current tab (article text, or the transcript of a YouTube video) and produces cliff notes plus flashcards.
+- **Ask a question**: add your own question to the flashcards and get an answer based on the page.
+- **Quiz mode**: turns the flashcards into a multiple-choice quiz with a scorecard.
+- **Explain this**: select text on any page, right-click, choose **Skimr: Explain this**.
+- **Vault**: save notes, add your own notes (autosaved), open the source page, delete entries.
+- **Export**: print or save any vault note as a PDF with a ruled-paper layout.
+- **Citation**: every saved page keeps a ready-made citation line in its notes.
 
-## ✨ Core Features
+## How the AI works
 
-### 🎥 Silent YouTube Intelligence
-Summarize hour-long lectures in seconds. Skimr silently intercepts hidden video transcripts directly from the browser memory, providing comprehensive notes without needing to open the transcript panel.
+Skimr tries these in order and always returns something:
 
-### 🎮 Active-Recall Quiz Mode
-Turn your notes into a game. The interactive Quiz Mode uses spaced-repetition logic to test your knowledge with a distraction-free, "Swipe-to-Score" interface.
+1. **Your Gemini API key** (optional, Settings tab). Sent only to Google, in a request header.
+2. **Free public models** via [Pollinations](https://pollinations.ai).
+3. **Offline summarizer** built into the extension. A notice is shown when this is used.
 
-### 🖱️ Contextual "Explain This"
-Stuck on a complex sentence? Highlight any text on any website, right-click, and select **"Skimr: Explain this"** for an instant, simplified breakdown in your sidepanel.
+Privacy: the text of the page you scan (or the selection you explain) is sent to the AI provider in use (Pollinations or Google). Nothing is sent anywhere when the offline summarizer is used. Vault notes and your key stay in `chrome.storage.local` on your computer.
 
-### 📚 Auto-Citation Engine
-Skimr automatically generates APA/MLA-style citations for every page or video you scan, ensuring your bibliographies are always ready to go.
+## Known limits
 
-### 🖨️ OneNote-Style Export
-Export your saved "Vault" notes into beautiful, printable PDFs designed with a premium Microsoft OneNote aesthetic—complete with blue ruled lines and clean typography.
+- Chrome's built-in PDF viewer cannot be read by extensions. Copy a passage and use **Explain this** instead.
+- Only the first ~12,000 characters of a page are summarized.
+- YouTube videos need captions (including auto-generated ones).
+- Chrome system pages and the Chrome Web Store cannot be scanned.
 
-## 🛠️ Technology Stack
-- **AI Core:** Powered by the Pollinations AI text endpoint (Keyless & Unlimited).
-- **Frontend:** Vanilla JavaScript, HTML5, and "Liquid Glass" CSS design.
-- **Manifest:** Manifest V3 (Latest Chrome Extension Standard).
-- **Privacy:** 100% local processing. No user data is sent to external servers except for the text being analyzed by the AI.
+## Install (developer mode)
 
-## 📦 Installation (Developer Mode)
-1. Clone this repository: `git clone https://github.com/anubhavtewari7/Skimr-extension.git`
-2. Open Chrome and navigate to `chrome://extensions/`
-3. Enable **Developer Mode** (toggle in the top-right).
-4. Click **Load unpacked** and select the `extension` folder from this repo.
-5. Click the Skimr icon in your toolbar to ignite the scanner!
+1. `git clone https://github.com/anubhavtewari7/Skimr-extension.git`
+2. Open `chrome://extensions`, turn on **Developer mode**.
+3. Click **Load unpacked** and select the cloned folder (the one containing `manifest.json`).
+4. Click the Skimr icon to open the side panel. Requires Chrome 116 or newer.
 
----
+## Development
 
-*Built for the modern student. Developed by Anubhav Tewari.*
+```bash
+npm install
+npm run lint        # ESLint
+npm run test:unit   # fast unit tests (Node)
+npm run test:e2e    # loads the real extension in Chrome with mocked AI/network
+npm test            # all of the above
+npm run build       # dist/skimr-<version>.zip
+```
+
+The end-to-end tests use `playwright-core` with an installed Chrome (set `CHROME_PATH` if it is not at `/usr/bin/google-chrome`). On a machine without a display, run them with `xvfb-run -a npm run test:e2e`.
+
+## Project layout
+
+| File | Purpose |
+| --- | --- |
+| `manifest.json` | Extension manifest (MV3) |
+| `background.js` | Opens the side panel, handles the right-click menu |
+| `sidepanel.html/.css/.js` | The UI |
+| `ai_service.js` | AI providers, JSON parsing, offline summarizer |
+| `quiz.js`, `util.js` | Quiz generation and shared helpers |
+| `print.html/.js` | Printable export page |
+| `tests/` | Unit and end-to-end tests |
+
+## License
+
+MIT, see `LICENSE`.

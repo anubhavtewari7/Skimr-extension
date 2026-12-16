@@ -1,33 +1,32 @@
-// Open sidepanel on icon click
+// Skimr service worker: opens the side panel and handles the right-click "Explain this" action.
+
+const MENU_ID = 'skimr-explain';
+
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch((error) => console.error('SidePanel behavior error:', error));
+  .catch(err => console.error('Skimr: side panel behaviour error:', err));
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Skimr Initialized - Keyless Edition');
-  chrome.contextMenus.create({
-    id: 'skimr-explain',
-    title: 'Skimr: Explain this',
-    contexts: ['selection']
+  // removeAll first so reloading/updating the extension never hits a duplicate-id error.
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_ID,
+      title: 'Skimr: Explain this',
+      contexts: ['selection']
+    });
   });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'skimr-explain' && info.selectionText) {
-    const textToExplain = info.selectionText;
-    
-    // Store pending explanation in storage so sidepanel reads it immediately upon open
-    chrome.storage.local.set({ pendingExplanation: textToExplain }, () => {
-      if (tab && tab.windowId) {
-        chrome.sidePanel.open({ windowId: tab.windowId }).catch((err) => {
-          console.warn('Could not auto-open sidepanel from context menu:', err);
-        });
-      }
-      // Also broadcast message in case sidepanel is already open
-      chrome.runtime.sendMessage({ action: 'EXPLAIN_TEXT', text: textToExplain }).catch(() => {
-        // Ignore "Could not establish connection" if sidepanel is not open yet
-      });
+  if (info.menuItemId !== MENU_ID || !info.selectionText) return;
+
+  // sidePanel.open() must run synchronously inside the user gesture, so call it before any await.
+  if (tab && tab.windowId !== undefined) {
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(err => {
+      console.warn('Skimr: could not open the side panel:', err);
     });
   }
-});
 
+  // The side panel consumes this key whether it was already open (storage.onChanged) or opens afterwards.
+  chrome.storage.local.set({ pendingExplanation: info.selectionText.slice(0, 15000) });
+});
