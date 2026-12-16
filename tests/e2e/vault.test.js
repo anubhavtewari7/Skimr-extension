@@ -97,7 +97,7 @@ test('vault: notes autosave after a pause, and the SAVE NOTES button confirms', 
   assert.equal((await env.storage('vault'))[0].notes, 'autosaved');
   await panel.fill('#notes-ta', 'button saved');
   await panel.click('#save-notes-btn');
-  assert.equal(await panel.textContent('#save-notes-btn'), '✓ SAVED');
+  await panel.waitForFunction(() => document.getElementById('save-notes-btn').textContent === '✓ SAVED');
   assert.equal((await env.storage('vault'))[0].notes, 'button saved');
 }));
 

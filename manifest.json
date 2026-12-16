@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Skimr",
   "version": "1.6.0",
-  "description": "Summarize any page or YouTube lecture into cliff notes, flashcards and a quiz. No API key needed.",
+  "description": "Summarize any page or YouTube lecture into cliff notes, flashcards and a quiz. Works best with a free Google Gemini key.",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",

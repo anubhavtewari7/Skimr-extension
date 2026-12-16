@@ -283,12 +283,15 @@ test('settings: a bad Gemini key (403) silently falls back to the free engine', 
   assert.equal(await panel.textContent('#res-title'), GOOD_RESULT.title);
 }));
 
-test('settings: non-Gemini-looking keys get a gentle warning but are still saved', () => withEnv(async env => {
+test('settings: too-short keys get a gentle warning but are still saved; AQ.-style keys are accepted silently', () => withEnv(async env => {
   const panel = await env.openPanel('');
   await panel.click('#settings-toggle-btn');
   await panel.fill('#gemini-key-input', 'sk-not-gemini');
   await panel.click('#save-key-btn');
-  assert.match(await panel.textContent('#key-status-msg'), /doesn't look like a Gemini key/);
+  assert.match(await panel.textContent('#key-status-msg'), /doesn't look like a complete API key/);
+  await panel.fill('#gemini-key-input', 'AQ.FakeTestKeyForUnitTestsOnly0123456789');
+  await panel.click('#save-key-btn');
+  assert.match(await panel.textContent('#key-status-msg'), /Custom Gemini key active/);
 }));
 
 test('navigation: tabs switch panels, aria-pressed follows, NEW SCAN returns to HUD', () => withEnv(async env => {

@@ -31,6 +31,7 @@
             <h1 class="title-vivid">READY FOR LINK</h1>
             <p class="splash-sub">Open an article or a YouTube lecture, then press the button.</p>
             <button id="ignite-btn" class="scan-btn">⚡ SUMMARIZE THIS PAGE</button>
+            <button id="setup-link" class="link-btn hidden" type="button">✨ Set up free AI for much better notes (2 min)</button>
           </div>
         </section>
         <section id="result-view" class="view hidden">
@@ -38,7 +39,7 @@
             <div class="card-label">IDENTITY</div>
             <div id="res-title" class="title-vivid" aria-live="polite">Analyzing...</div>
             <div id="res-authors" class="sub-text" aria-live="polite">Working...</div>
-            <div id="res-engine" class="sub-text engine-note hidden"></div>
+            <div id="res-engine" class="sub-text engine-note hidden" role="button" tabindex="0" style="cursor: pointer;"></div>
           </div>
           <div class="card">
             <div class="card-label">CLIFF NOTES</div>
@@ -79,11 +80,12 @@
       <main id="settings-panel" class="panel hidden">
         <div class="card">
           <div class="card-label">SETTINGS & ENGINE</div>
-          <p style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 12px;">Skimr works without a key using free public AI, and falls back to an offline summarizer if that is unavailable. Optionally add your own Google Gemini API key for faster, more reliable results. The key is stored only in this browser.</p>
+          <p style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 12px;">Skimr works without a key using free public AI, and falls back to an offline summarizer if that is unavailable. For the best results add your own free Google Gemini API key (get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">aistudio.google.com/apikey</a>). The key is stored only in this browser.</p>
           <div class="custom-flashcard-box" style="flex-direction: column; gap: 8px;">
-            <input type="password" id="gemini-key-input" placeholder="Google Gemini API Key (AIza...)" autocomplete="off" spellcheck="false" aria-label="Google Gemini API key" style="width: 100%; box-sizing: border-box;" />
+            <input type="password" id="gemini-key-input" placeholder="Paste your Google Gemini API key" autocomplete="off" spellcheck="false" aria-label="Google Gemini API key" style="width: 100%; box-sizing: border-box;" />
             <button id="save-key-btn" class="scan-btn small-btn" style="width: 100%;">Save Key</button>
           </div>
+          <button id="show-tour-btn" class="scan-btn small-btn" type="button" style="width: 100%; margin-top: 10px; background: var(--glass-mid); color: var(--text-vivid);">Show the setup guide</button>
           <div id="key-status-msg" aria-live="polite" style="font-size: 0.75rem; color: var(--accent); margin-top: 8px; text-align: center;"></div>
         </div>
       </main>
@@ -102,6 +104,22 @@
       </div>
       <div id="quiz-card-container" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%;">
         <!-- Interactive MCQ Card & Scorecard render here dynamically -->
+      </div>
+    </div>
+
+    <!-- FIRST-RUN SETUP TOUR -->
+    <div id="tour-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <div class="tour-card">
+        <button id="tour-skip" class="tour-skip" type="button">Skip for now</button>
+        <div id="tour-stage" class="tour-stage" aria-hidden="true"></div>
+        <h2 id="tour-title" tabindex="-1"></h2>
+        <div id="tour-body"></div>
+        <div id="tour-extra"></div>
+        <div id="tour-dots" class="tour-dots" aria-hidden="true"></div>
+        <div class="tour-nav">
+          <button id="tour-back" class="tour-back hidden" type="button">← Back</button>
+          <button id="tour-next" class="scan-btn" type="button">Let's go</button>
+        </div>
       </div>
     </div>
   </div>

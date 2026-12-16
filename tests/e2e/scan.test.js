@@ -80,6 +80,9 @@ test('scan: AI unreachable -> offline engine with visible notice', () => withEnv
   await panel.waitForSelector('#res-summary li', { timeout: 20000 });
   assert.ok(await panel.locator('#res-engine').isVisible());
   assert.match(await panel.textContent('#res-engine'), /Offline mode/);
+  await panel.click('#res-engine');
+  assert.ok(await panel.locator('#settings-panel').isVisible(), 'tapping the notice opens Settings');
+  await panel.click('.tab-btn[data-view="hud"]');
   assert.ok(await panel.locator('#res-flashcards .flash-card').count() >= 1);
   assert.equal(env.ai.requests.length, 3, 'tries all three public models first');
 }));
@@ -242,4 +245,18 @@ test('custom question: AI down -> offline answer from page text, button recovers
   await panel.waitForFunction(() => document.querySelectorAll('.flash-card').length === 5, null, { timeout: 20000 });
   assert.match(await panel.locator('.flash-card').last().locator('.flash-a').textContent(), /Calvin cycle/);
   assert.equal(await panel.textContent('#custom-fc-btn'), 'Ask AI ✨');
+}));
+
+test('scan: Pollinations answering 402 falls back to offline after ONE request and the next scan skips it', () => withEnv(async env => {
+  env.ai.handler = () => ({ status: 402, body: '{"error":"payment required"}' });
+  await env.openTarget('/article');
+  const panel = await env.openPanel('/article');
+  await env.scan(panel);
+  await panel.waitForSelector('#res-summary li');
+  assert.match(await panel.textContent('#res-engine'), /Offline mode/);
+  assert.equal(env.ai.requests.length, 1);
+  await panel.click('#rescan-btn');
+  await env.scan(panel);
+  await panel.waitForSelector('#res-summary li');
+  assert.equal(env.ai.requests.length, 1, 'second scan must not hit the blocked service');
 }));
