@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skimr</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
@@ -29,15 +29,16 @@
           <div class="center-splash">
             <div class="splash-icon">⬡</div>
             <h1 class="title-vivid">READY FOR LINK</h1>
-            <p class="splash-sub">Open any academic document and ignite the scanner.</p>
-            <button id="ignite-btn" class="scan-btn">⚡ INITIALIZE</button>
+            <p class="splash-sub">Open an article or a YouTube lecture, then press the button.</p>
+            <button id="ignite-btn" class="scan-btn">⚡ SUMMARIZE THIS PAGE</button>
           </div>
         </section>
         <section id="result-view" class="view hidden">
           <div class="card">
             <div class="card-label">IDENTITY</div>
-            <div id="res-title" class="title-vivid">Analyzing...</div>
-            <div id="res-authors" class="sub-text">Scanning neural stream</div>
+            <div id="res-title" class="title-vivid" aria-live="polite">Analyzing...</div>
+            <div id="res-authors" class="sub-text" aria-live="polite">Working...</div>
+            <div id="res-engine" class="sub-text engine-note hidden"></div>
           </div>
           <div class="card">
             <div class="card-label">CLIFF NOTES</div>
@@ -51,9 +52,10 @@
             <div id="res-flashcards"></div>
             
             <div class="custom-flashcard-box">
-              <input type="text" id="custom-fc-input" placeholder="Ask a custom question..." />
+              <input type="text" id="custom-fc-input" placeholder="Ask a custom question..." aria-label="Ask a custom question" />
               <button id="custom-fc-btn" class="scan-btn small-btn">Ask AI ✨</button>
             </div>
+            <div id="custom-fc-error" class="field-error hidden" role="alert"></div>
           </div>
           <button id="save-vault-btn" class="save-btn hidden">⊕ SAVE TO VAULT</button>
         </section>
@@ -77,12 +79,12 @@
       <main id="settings-panel" class="panel hidden">
         <div class="card">
           <div class="card-label">SETTINGS & ENGINE</div>
-          <p style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 12px;">Skimr runs on zero-key free public AI with an automatic offline NLP fallback engine. Optionally add a free Google Gemini API Key for 100% unlimited speed.</p>
+          <p style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 12px;">Skimr works without a key using free public AI, and falls back to an offline summarizer if that is unavailable. Optionally add your own Google Gemini API key for faster, more reliable results. The key is stored only in this browser.</p>
           <div class="custom-flashcard-box" style="flex-direction: column; gap: 8px;">
-            <input type="password" id="gemini-key-input" placeholder="Google Gemini API Key (AIza...)" style="width: 100%; box-sizing: border-box;" />
+            <input type="password" id="gemini-key-input" placeholder="Google Gemini API Key (AIza...)" autocomplete="off" spellcheck="false" aria-label="Google Gemini API key" style="width: 100%; box-sizing: border-box;" />
             <button id="save-key-btn" class="scan-btn small-btn" style="width: 100%;">Save Key</button>
           </div>
-          <div id="key-status-msg" style="font-size: 0.75rem; color: var(--accent); margin-top: 8px; text-align: center;"></div>
+          <div id="key-status-msg" aria-live="polite" style="font-size: 0.75rem; color: var(--accent); margin-top: 8px; text-align: center;"></div>
         </div>
       </main>
 
@@ -90,7 +92,7 @@
 
     <!-- FOOTER: ALWAYS VISIBLE -->
     <footer class="footer">
-      <div id="pulse-orb" class="pulse-orb" title="Focus Mode: hide/show HUD"></div>
+      <button id="pulse-orb" class="pulse-orb" type="button" title="Focus mode: hide/show panel" aria-label="Toggle focus mode"></button>
     </footer>
     <!-- QUIZ OVERLAY -->
     <div id="quiz-overlay" class="hidden" style="position: absolute; inset: 0; background: var(--glass-bg); backdrop-filter: blur(16px); z-index: 100; display: flex; flex-direction: column; padding: 18px; overflow-y: auto;">

@@ -1,48 +1,57 @@
-document.addEventListener('DOMContentLoaded', () => {
+import { esc, formatDate } from './util.js';
+
+const content = document.getElementById('content');
+
+function render(item) {
+  document.title = `Skimr - ${item.title || 'Untitled'}`;
+  const date = formatDate(item.savedAt, true);
+  const byline = [item.authors, date].filter(Boolean).map(esc).join(' · ');
+
+  content.innerHTML = `
+    <div class="vault-detail-title">${esc(item.title || 'Untitled')}</div>
+    <div class="vault-detail-author">${byline}</div>
+
+    <div class="card">
+      <div class="card-label">CLIFF NOTES</div>
+      <ul class="summary-list">
+        ${(item.summary || []).map(s => `<li>${esc(s)}</li>`).join('')}
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-label">FLASHCARDS</div>
+      ${(item.flashcards || []).map(f => `
+        <div class="flash-card">
+          <div class="flash-q">${esc(f.q)}</div>
+          <div class="flash-a">${esc(f.a)}</div>
+        </div>
+      `).join('') || '<div class="notes-area">No flashcards.</div>'}
+    </div>
+
+    <div class="card">
+      <div class="card-label">MY NOTES</div>
+      <div class="notes-area">${esc(item.notes || 'No custom notes added.')}</div>
+    </div>
+  `;
+}
+
+async function main() {
   const params = new URLSearchParams(window.location.search);
-  const index = parseInt(params.get('index'), 10);
+  const id = params.get('id');
+  const { vault = [] } = await chrome.storage.local.get('vault');
+  const item = vault.find(v => v.id === id);
 
-  chrome.storage.local.get('vault', data => {
-    const vault = data.vault || [];
-    const item = vault[index];
+  if (!item) {
+    content.textContent = 'Note not found. It may have been deleted.';
+    return;
+  }
 
-    if (!item) {
-      document.getElementById('content').innerHTML = "<h1>Error: Note not found.</h1>";
-      return;
-    }
+  render(item);
+  document.body.dataset.ready = 'true';
+  // Give layout a moment to settle before opening the print dialog.
+  setTimeout(() => window.print(), 300);
+}
 
-    const date = new Date(item.savedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
-    document.getElementById('content').innerHTML = `
-      <div class="vault-detail-title">${item.title || 'Untitled'}</div>
-      <div class="vault-detail-author">${item.authors || ''} · ${date}</div>
-
-      <div class="card">
-        <div class="card-label">CLIFF NOTES</div>
-        <ul class="summary-list">
-          ${(item.summary || []).map(s => `<li>${s}</li>`).join('')}
-        </ul>
-      </div>
-
-      <div class="card">
-        <div class="card-label">FLASHCARDS</div>
-        ${(item.flashcards || []).map(f => `
-          <div class="flash-card">
-            <div class="flash-q">${f.q}</div>
-            <div class="flash-a">${f.a}</div>
-          </div>
-        `).join('')}
-      </div>
-
-      <div class="card">
-        <div class="card-label">MY NOTES</div>
-        <div class="notes-area">${item.notes || 'No custom notes added.'}</div>
-      </div>
-    `;
-
-    // Wait briefly for styles to apply before opening print dialog
-    setTimeout(() => {
-      window.print();
-    }, 300);
-  });
+main().catch(err => {
+  content.textContent = `Could not load note: ${err.message}`;
 });
