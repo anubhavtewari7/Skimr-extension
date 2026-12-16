@@ -11,6 +11,16 @@ const REQUEST_TIMEOUT_MS = 20000;
 const MAX_ANALYZE_CHARS = 12000;
 const MAX_QA_CHARS = 8000;
 
+// Pollinations' anonymous tier now answers 400/402 (auth/payment required). When that happens we stop
+// calling it for a while so every scan doesn't wait for three failing requests.
+let publicBlockedUntil = 0;
+const BLOCK_AUTH_MS = 30 * 60 * 1000;
+const BLOCK_RATE_MS = 60 * 1000;
+
+export function resetProviderState() {
+  publicBlockedUntil = 0;
+}
+
 const STOP_WORDS = new Set([
   'the', 'be', 'to', 'of', 'and', 'a', 'in', 'that', 'have', 'it', 'for', 'not', 'on', 'with',
   'he', 'as', 'you', 'do', 'at', 'this', 'but', 'his', 'by', 'from', 'they', 'we', 'say', 'her',
@@ -169,7 +179,11 @@ export const AiService = {
         seed: Math.floor(Math.random() * 1000000)
       })
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const err = new Error(`HTTP ${response.status}`);
+      err.status = response.status;
+      throw err;
+    }
     const rawText = await response.text();
     if (!rawText || !rawText.trim()) throw new Error('Empty response');
     return rawText;
@@ -187,16 +201,25 @@ export const AiService = {
         const value = parsed && accept(parsed);
         if (value) return { value, engine: 'gemini' };
       } catch (err) {
-        console.warn('Gemini key failed, falling back to public models:', err.message);
+        console.debug('Gemini key failed, falling back to public models:', err.message);
       }
     }
+    if (Date.now() < publicBlockedUntil) return null;
     for (const model of PUBLIC_MODELS) {
       try {
         const parsed = parseJsonLoose(await this.fetchPollinations(prompt, model));
         const value = parsed && accept(parsed);
         if (value) return { value, engine: 'public' };
       } catch (err) {
-        console.warn(`Public model ${model} failed: ${err.message}`);
+        console.debug(`Public model ${model} failed: ${err.message}`);
+        if ([400, 401, 402, 403].includes(err.status)) {
+          publicBlockedUntil = Date.now() + BLOCK_AUTH_MS; // the service wants a key: other models will fail too
+          break;
+        }
+        if (err.status === 429) {
+          publicBlockedUntil = Date.now() + BLOCK_RATE_MS;
+          break;
+        }
       }
     }
     return null;

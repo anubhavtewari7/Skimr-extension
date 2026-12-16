@@ -79,6 +79,8 @@ tabButtons.forEach(btn => {
   btn.addEventListener('click', () => showPanel(btn === settingsBtn ? 'settings' : btn.dataset.view));
 });
 
+engineNote.addEventListener('click', () => showPanel('settings'));
+
 pulseOrb.addEventListener('click', () => document.body.classList.toggle('pulsing'));
 
 function showScanView() {
@@ -159,7 +161,7 @@ function renderResults(data) {
   resFlashcards.innerHTML = (data.flashcards || []).map(flashcardHtml).join('');
 
   if (data.engine === 'offline') {
-    engineNote.textContent = 'Offline mode: the AI services were unreachable, so this is a basic summary of the page text.';
+    engineNote.textContent = 'Offline mode: the free AI service did not answer, so this is a basic summary. Tap here and add a free Gemini key in Settings for full AI notes.';
     engineNote.classList.remove('hidden');
   } else {
     engineNote.classList.add('hidden');

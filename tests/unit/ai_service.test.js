@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AiService, parseJsonLoose, repairJsonControlChars, normalizeResult
+  AiService, parseJsonLoose, repairJsonControlChars, normalizeResult, resetProviderState
 } from '../../ai_service.js';
 
 const GOOD = { title: 'T', authors: 'A', summary: ['one', 'two'], flashcards: [{ q: 'q1', a: 'a1' }] };
@@ -105,6 +105,7 @@ describe('providers (mocked network)', () => {
   beforeEach(() => {
     store = {};
     calls = [];
+    resetProviderState();
     globalThis.chrome = { storage: { local: { get: async k => (typeof k === 'string' ? { [k]: store[k] } : store) } } };
   });
   afterEach(() => { globalThis.fetch = realFetch; delete globalThis.chrome; });
@@ -166,6 +167,23 @@ describe('providers (mocked network)', () => {
     };
     assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
     assert.equal(calls.length, 2);
+  });
+  test('HTTP 402/400 from the public service stops further public attempts and is remembered', async () => {
+    globalThis.fetch = async url => { calls.push(url); return jsonResponse('pay up', false, 402); };
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'offline');
+    assert.equal(calls.length, 1, 'only one request, not three');
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'offline');
+    assert.equal(calls.length, 1, 'no new request while blocked');
+    resetProviderState();
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'offline');
+    assert.equal(calls.length, 2);
+  });
+  test('a Gemini key still works while the public service is blocked', async () => {
+    globalThis.fetch = async () => jsonResponse('x', false, 402);
+    await AiService.analyzeText(LONG); // trips the block
+    store.gemini_key = 'AIzaTESTKEYTESTKEYTESTKEY12';
+    globalThis.fetch = async () => jsonResponse({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] });
+    assert.equal((await AiService.analyzeText(LONG)).engine, 'gemini');
   });
   test('explain mode changes the prompt', () => {
     assert.match(AiService.buildAnalyzePrompt('x', 'explain'), /explained simply/);

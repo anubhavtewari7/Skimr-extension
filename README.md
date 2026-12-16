@@ -1,6 +1,6 @@
 # Skimr
 
-Skimr is a Chrome side-panel extension that turns an article or YouTube lecture into cliff notes, flashcards and a quiz. It works without an API key.
+Skimr is a Chrome side-panel extension that turns an article or YouTube lecture into cliff notes, flashcards and a quiz. A free Google Gemini API key gives the best results; without one it uses a free public AI service when available, then an offline summarizer.
 
 ## Features
 
@@ -16,8 +16,8 @@ Skimr is a Chrome side-panel extension that turns an article or YouTube lecture 
 
 Skimr tries these in order and always returns something:
 
-1. **Your Gemini API key** (optional, Settings tab). Sent only to Google, in a request header.
-2. **Free public models** via [Pollinations](https://pollinations.ai).
+1. **Your Gemini API key** (recommended, Settings tab; free from aistudio.google.com/apikey). Sent only to Google, in a request header.
+2. **Free public models** via [Pollinations](https://pollinations.ai). Its anonymous tier now often requires a key, so do not rely on it.
 3. **Offline summarizer** built into the extension. A notice is shown when this is used.
 
 Privacy: the text of the page you scan (or the selection you explain) is sent to the AI provider in use (Pollinations or Google). Nothing is sent anywhere when the offline summarizer is used. Vault notes and your key stay in `chrome.storage.local` on your computer.
